@@ -8,6 +8,7 @@ type Message = {
   text: string;
   role: "user" | "assistant";
   imageDataUrl?: string;
+  fileName?: string;
 };
 
 type Conversation = {
@@ -22,12 +23,20 @@ type SelectedImage = {
   dataUrl: string;
 };
 
+type SelectedFile = {
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+};
+
 export default function Home() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState("");
   const [message, setMessage] = useState("");
   const [selectedImage, setSelectedImage] =
     useState<SelectedImage | null>(null);
+  const [selectedFile, setSelectedFile] =
+    useState<SelectedFile | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -90,6 +99,7 @@ export default function Home() {
     setActiveId(newChat.id);
     setMessage("");
     setSelectedImage(null);
+    setSelectedFile(null);
   }
 
   function deleteChat(id: string) {
@@ -109,6 +119,7 @@ export default function Home() {
       setConversations([newChat]);
       setActiveId(newChat.id);
       setSelectedImage(null);
+      setSelectedFile(null);
       return;
     }
 
@@ -118,6 +129,7 @@ export default function Home() {
       setActiveId(remaining[0].id);
       setMessage("");
       setSelectedImage(null);
+      setSelectedFile(null);
     }
   }
 
@@ -155,6 +167,8 @@ export default function Home() {
           mimeType: file.type,
           dataUrl: reader.result,
         });
+
+        setSelectedFile(null);
       }
     };
 
@@ -166,20 +180,75 @@ export default function Home() {
     event.target.value = "";
   }
 
+  function handleFileUpload(
+    event: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = event.target.files?.[0];
+
+    if (!file) return;
+
+    if (file.type !== "application/pdf") {
+      alert("Please upload a PDF file.");
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      alert("PDF size must be less than 2 MB.");
+      event.target.value = "";
+      return;
+    }
+
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setSelectedFile({
+          name: file.name,
+          mimeType: file.type,
+          dataUrl: reader.result,
+        });
+
+        setSelectedImage(null);
+      }
+    };
+
+    reader.onerror = () => {
+      alert("Could not read this PDF.");
+    };
+
+    reader.readAsDataURL(file);
+    event.target.value = "";
+  }
+
   async function sendMessage() {
     const text = message.trim();
     const imageToSend = selectedImage;
+    const fileToSend = selectedFile;
 
-    if ((!text && !imageToSend) || !activeId || isLoading) return;
+    if (
+      (!text && !imageToSend && !fileToSend) ||
+      !activeId ||
+      isLoading
+    ) {
+      return;
+    }
 
     const chatId = activeId;
 
     const userMessage: Message = {
       id: Date.now(),
-      text: text || "Please analyze this image.",
+      text:
+        text ||
+        (imageToSend
+          ? "Please analyze this image."
+          : "Please analyze this PDF."),
       role: "user",
       ...(imageToSend
         ? { imageDataUrl: imageToSend.dataUrl }
+        : {}),
+      ...(fileToSend
+        ? { fileName: fileToSend.name }
         : {}),
     };
 
@@ -190,7 +259,12 @@ export default function Home() {
               ...chat,
               title:
                 chat.messages.length === 0
-                  ? (text || "Image analysis").slice(0, 30)
+                  ? (
+                      text ||
+                      (imageToSend
+                        ? "Image analysis"
+                        : "PDF analysis")
+                    ).slice(0, 30)
                   : chat.title,
               messages: [...chat.messages, userMessage],
             }
@@ -200,6 +274,7 @@ export default function Home() {
 
     setMessage("");
     setSelectedImage(null);
+    setSelectedFile(null);
     setIsLoading(true);
 
     try {
@@ -209,11 +284,22 @@ export default function Home() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          message: text || "Please analyze this image.",
+          message:
+            text ||
+            (imageToSend
+              ? "Please analyze this image."
+              : "Please analyze this PDF."),
           image: imageToSend
             ? {
                 mimeType: imageToSend.mimeType,
                 dataUrl: imageToSend.dataUrl,
+              }
+            : null,
+          file: fileToSend
+            ? {
+                name: fileToSend.name,
+                mimeType: fileToSend.mimeType,
+                dataUrl: fileToSend.dataUrl,
               }
             : null,
           history: (activeChat?.messages ?? []).map((item) => ({
@@ -283,9 +369,7 @@ export default function Home() {
 
   return (
     <main className="flex min-h-screen bg-[#100d0a] text-[#eee5d8]">
-
       <aside className="hidden w-72 shrink-0 flex-col border-r border-[#493522]/40 bg-[#17110c] p-5 md:flex">
-
         <div className="mb-10">
           <h1 className="text-2xl font-semibold tracking-[0.18em] text-[#d9b889]">
             AETHRIX
@@ -324,6 +408,7 @@ export default function Home() {
                   setActiveId(chat.id);
                   setMessage("");
                   setSelectedImage(null);
+                  setSelectedFile(null);
                 }}
                 className={`min-w-0 flex-1 truncate py-3 text-left text-sm ${
                   activeId === chat.id
@@ -352,11 +437,9 @@ export default function Home() {
             Created by Tahmid Alam
           </p>
         </div>
-
       </aside>
 
       <section className="flex min-h-screen min-w-0 flex-1 flex-col">
-
         <header className="flex h-16 items-center justify-between border-b border-[#493522]/40 px-5 md:px-8">
           <div className="flex items-center gap-3">
             <span className="text-lg text-[#c6a77d] md:hidden">◈</span>
@@ -370,10 +453,8 @@ export default function Home() {
         </header>
 
         <div className="flex flex-1 flex-col overflow-y-auto px-4 py-8 md:px-12">
-
           {!activeChat || activeChat.messages.length === 0 ? (
             <div className="m-auto w-full max-w-2xl text-center">
-
               <div className="mb-7 text-5xl text-[#a47b4e]">◈</div>
 
               <p className="mb-4 text-[10px] tracking-[0.4em] text-[#9b7955]">
@@ -392,7 +473,9 @@ export default function Home() {
 
               <div className="mt-10 grid grid-cols-1 gap-3 text-left sm:grid-cols-2">
                 <button
-                  onClick={() => setMessage("Help me understand a complex topic.")}
+                  onClick={() =>
+                    setMessage("Help me understand a complex topic.")
+                  }
                   className="rounded-xl border border-[#493522]/50 bg-[#19130e] p-4 text-sm text-[#c6a77d] transition hover:border-[#9b7955]/60 hover:bg-[#241b13]"
                 >
                   <span className="mb-2 block text-lg">✧</span>
@@ -400,7 +483,9 @@ export default function Home() {
                 </button>
 
                 <button
-                  onClick={() => setMessage("Help me generate creative ideas.")}
+                  onClick={() =>
+                    setMessage("Help me generate creative ideas.")
+                  }
                   className="rounded-xl border border-[#493522]/50 bg-[#19130e] p-4 text-sm text-[#c6a77d] transition hover:border-[#9b7955]/60 hover:bg-[#241b13]"
                 >
                   <span className="mb-2 block text-lg">◇</span>
@@ -410,7 +495,6 @@ export default function Home() {
             </div>
           ) : (
             <div className="mx-auto w-full max-w-3xl space-y-6">
-
               {activeChat.messages.map((msg) => (
                 <div
                   key={msg.id}
@@ -441,6 +525,15 @@ export default function Home() {
                       />
                     )}
 
+                    {msg.fileName && (
+                      <div className="mb-3 flex items-center gap-2 rounded-lg border border-[#765536]/40 bg-[#19130e] px-3 py-2">
+                        <span className="text-lg text-[#bd9566]">PDF</span>
+                        <span className="max-w-52 truncate text-xs text-[#e6c59b]">
+                          {msg.fileName}
+                        </span>
+                      </div>
+                    )}
+
                     {msg.text}
                   </div>
                 </div>
@@ -451,35 +544,42 @@ export default function Home() {
                   AETHRIX is thinking...
                 </div>
               )}
-
             </div>
           )}
         </div>
 
         <div className="px-4 pb-6 md:px-12 md:pb-9">
           <div className="mx-auto max-w-3xl">
-
-            {selectedImage && (
+            {(selectedImage || selectedFile) && (
               <div className="mb-3 flex items-center gap-3 rounded-xl border border-[#63472e]/60 bg-[#1c1510] p-3">
-                <img
-                  src={selectedImage.dataUrl}
-                  alt="Image preview"
-                  className="h-16 w-16 rounded-lg object-cover"
-                />
+                {selectedImage ? (
+                  <img
+                    src={selectedImage.dataUrl}
+                    alt="Image preview"
+                    className="h-16 w-16 rounded-lg object-cover"
+                  />
+                ) : (
+                  <div className="flex h-16 w-16 items-center justify-center rounded-lg bg-[#302216] text-lg font-bold text-[#d9b889]">
+                    PDF
+                  </div>
+                )}
 
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-[#e6c59b]">
-                    {selectedImage.name}
+                    {selectedImage?.name || selectedFile?.name}
                   </p>
                   <p className="text-xs text-[#806c55]">
-                    Image ready to send
+                    File ready to send
                   </p>
                 </div>
 
                 <button
-                  onClick={() => setSelectedImage(null)}
+                  onClick={() => {
+                    setSelectedImage(null);
+                    setSelectedFile(null);
+                  }}
                   className="rounded-lg px-3 py-2 text-sm text-red-400 hover:bg-red-950/40"
-                  title="Remove image"
+                  title="Remove attachment"
                 >
                   ✕
                 </button>
@@ -487,31 +587,36 @@ export default function Home() {
             )}
 
             <div className="flex items-end gap-2 rounded-2xl border border-[#63472e]/60 bg-[#1c1510] p-3 shadow-2xl shadow-black/20 transition focus-within:border-[#a47b4e]">
-
               <label
-  htmlFor="aethrix-image-upload"
-  style={{
-    width: "48px",
-    height: "48px",
-    minWidth: "48px",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    color: "white",
-    backgroundColor: "#63472e",
-    fontSize: "30px",
-    cursor: "pointer",
-    borderRadius: "12px",
-  }}
->
-  +
-</label>
+                htmlFor="aethrix-image-upload"
+                className="mb-1 flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#63472e]/50 text-xl text-[#c6a77d] transition hover:bg-[#302216]"
+                title="Upload image"
+              >
+                +
+              </label>
 
               <input
                 id="aethrix-image-upload"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 onChange={handleImageUpload}
+                disabled={isLoading}
+                className="hidden"
+              />
+
+              <label
+                htmlFor="aethrix-pdf-upload"
+                className="mb-1 flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#63472e]/50 text-xs font-semibold text-[#c6a77d] transition hover:bg-[#302216]"
+                title="Upload PDF"
+              >
+                PDF
+              </label>
+
+              <input
+                id="aethrix-pdf-upload"
+                type="file"
+                accept="application/pdf"
+                onChange={handleFileUpload}
                 disabled={isLoading}
                 className="hidden"
               />
@@ -532,22 +637,23 @@ export default function Home() {
 
               <button
                 onClick={sendMessage}
-                disabled={(!message.trim() && !selectedImage) || isLoading}
+                disabled={
+                  (!message.trim() && !selectedImage && !selectedFile) ||
+                  isLoading
+                }
                 className="mb-1 rounded-xl bg-[#9a7046] px-5 py-3 text-sm font-medium text-[#120d08] transition hover:bg-[#bd9566] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {isLoading ? "..." : "↑"}
               </button>
-
             </div>
 
             <p className="mt-3 text-center text-[10px] tracking-wide text-[#655442]">
               AETHRIX can make mistakes. Verify important information.
             </p>
-
           </div>
         </div>
-
       </section>
     </main>
   );
 }
+
