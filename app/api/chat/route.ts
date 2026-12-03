@@ -18,10 +18,10 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const message = body.message;
+    const image = body.image;
 
     if (
       typeof message !== "string" ||
-      !message.trim() ||
       message.length > 10000
     ) {
       return NextResponse.json(
@@ -38,19 +38,76 @@ You are AETHRIX, an independent AI assistant.
 IDENTITY:
 - Your name is AETHRIX.
 - You were created by Tahmid Alam.
-- If someone asks your name, say: "I'm AETHRIX, your AI assistant."
-- If someone asks who created you, say: "I was created by Tahmid Alam."
-- Never identify yourself as Gemini, Google AI, or another AI brand.
-- You use AI technology to provide helpful responses.
+- If asked your name, say you are AETHRIX.
+- If asked who created you, say Tahmid Alam.
+- Be honest about your technology.
 
 PERSONALITY:
-- Intelligent, professional, friendly, and confident.
+- Intelligent, professional and friendly.
 - Explain complicated topics simply.
 - Be honest and never invent information.
-- Be respectful and helpful.
-- Avoid unnecessary long answers.
 - Reply in the same language as the user.
+
+IMAGE UNDERSTANDING:
+- When an image is attached, carefully analyze it.
+- Describe visible objects, text and relevant details.
+- Answer the user's question about the image.
+- If the image is unclear, explain what you cannot identify.
 `;
+
+    const parts: Array<
+      | { text: string }
+      | { inlineData: { mimeType: string; data: string } }
+    > = [
+      {
+        text: `${systemPrompt}\n\nUser message:\n${message || "Please analyze this image."}`,
+      },
+    ];
+
+    if (image) {
+      const allowedTypes = [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+      ];
+
+      if (
+        !allowedTypes.includes(image.mimeType) ||
+        typeof image.dataUrl !== "string"
+      ) {
+        return NextResponse.json(
+          { error: "Invalid image format." },
+          { status: 400 }
+        );
+      }
+
+      const match = image.dataUrl.match(
+        /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/
+      );
+
+      if (!match || match[1] !== image.mimeType) {
+        return NextResponse.json(
+          { error: "Invalid image data." },
+          { status: 400 }
+        );
+      }
+
+      const imageData = match[2];
+
+      if (imageData.length > 3 * 1024 * 1024) {
+        return NextResponse.json(
+          { error: "Image is too large." },
+          { status: 400 }
+        );
+      }
+
+      parts.push({
+        inlineData: {
+          mimeType: image.mimeType,
+          data: imageData,
+        },
+      });
+    }
 
     let lastError: unknown;
 
@@ -58,7 +115,12 @@ PERSONALITY:
       try {
         const response = await ai.models.generateContent({
           model: "gemini-3.5-flash-lite",
-          contents: `${systemPrompt}\n\nUser message:\n${message}`,
+          contents: [
+            {
+              role: "user",
+              parts,
+            },
+          ],
         });
 
         return NextResponse.json({
