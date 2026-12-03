@@ -7,6 +7,7 @@ type Message = {
   id: number;
   text: string;
   role: "user" | "assistant";
+  imageDataUrl?: string;
 };
 
 type Conversation = {
@@ -15,10 +16,18 @@ type Conversation = {
   messages: Message[];
 };
 
+type SelectedImage = {
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+};
+
 export default function Home() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState("");
   const [message, setMessage] = useState("");
+  const [selectedImage, setSelectedImage] =
+    useState<SelectedImage | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -54,10 +63,14 @@ export default function Home() {
   useEffect(() => {
     if (!loaded) return;
 
-    localStorage.setItem(
-      "aethrix-conversations",
-      JSON.stringify(conversations)
-    );
+    try {
+      localStorage.setItem(
+        "aethrix-conversations",
+        JSON.stringify(conversations)
+      );
+    } catch {
+      console.error("Conversation storage is full.");
+    }
   }, [conversations, loaded]);
 
   const activeChat = conversations.find(
@@ -76,6 +89,7 @@ export default function Home() {
     setConversations((previous) => [newChat, ...previous]);
     setActiveId(newChat.id);
     setMessage("");
+    setSelectedImage(null);
   }
 
   function deleteChat(id: string) {
@@ -94,6 +108,7 @@ export default function Home() {
 
       setConversations([newChat]);
       setActiveId(newChat.id);
+      setSelectedImage(null);
       return;
     }
 
@@ -102,20 +117,70 @@ export default function Home() {
     if (activeId === id) {
       setActiveId(remaining[0].id);
       setMessage("");
+      setSelectedImage(null);
     }
+  }
+
+  function handleImageUpload(
+    event: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = event.target.files?.[0];
+
+    if (!file) return;
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      alert("Please upload a JPG, PNG, or WEBP image.");
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      alert("Image size must be less than 2 MB.");
+      event.target.value = "";
+      return;
+    }
+
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setSelectedImage({
+          name: file.name,
+          mimeType: file.type,
+          dataUrl: reader.result,
+        });
+      }
+    };
+
+    reader.onerror = () => {
+      alert("Could not read this image. Please try again.");
+    };
+
+    reader.readAsDataURL(file);
+    event.target.value = "";
   }
 
   async function sendMessage() {
     const text = message.trim();
+    const imageToSend = selectedImage;
 
-    if (!text || !activeId || isLoading) return;
+    if ((!text && !imageToSend) || !activeId || isLoading) return;
 
     const chatId = activeId;
 
     const userMessage: Message = {
       id: Date.now(),
-      text,
+      text: text || "Please analyze this image.",
       role: "user",
+      ...(imageToSend
+        ? { imageDataUrl: imageToSend.dataUrl }
+        : {}),
     };
 
     setConversations((previous) =>
@@ -125,7 +190,7 @@ export default function Home() {
               ...chat,
               title:
                 chat.messages.length === 0
-                  ? text.slice(0, 30)
+                  ? (text || "Image analysis").slice(0, 30)
                   : chat.title,
               messages: [...chat.messages, userMessage],
             }
@@ -134,6 +199,7 @@ export default function Home() {
     );
 
     setMessage("");
+    setSelectedImage(null);
     setIsLoading(true);
 
     try {
@@ -143,7 +209,13 @@ export default function Home() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          message: text,
+          message: text || "Please analyze this image.",
+          image: imageToSend
+            ? {
+                mimeType: imageToSend.mimeType,
+                dataUrl: imageToSend.dataUrl,
+              }
+            : null,
           history: (activeChat?.messages ?? []).map((item) => ({
             role: item.role,
             text: item.text,
@@ -185,7 +257,10 @@ export default function Home() {
                   ...chat.messages,
                   {
                     id: Date.now() + 2,
-                    text: "Sorry, I couldn't connect to the AI. Please try again.",
+                    text:
+                      error instanceof Error
+                        ? error.message
+                        : "Sorry, I couldn't connect to the AI.",
                     role: "assistant",
                   },
                 ],
@@ -248,6 +323,7 @@ export default function Home() {
                   if (isLoading) return;
                   setActiveId(chat.id);
                   setMessage("");
+                  setSelectedImage(null);
                 }}
                 className={`min-w-0 flex-1 truncate py-3 text-left text-sm ${
                   activeId === chat.id
@@ -273,7 +349,7 @@ export default function Home() {
         <div className="mt-auto border-t border-[#493522]/40 pt-5">
           <p className="text-xs text-[#806c55]">AETHRIX AI</p>
           <p className="mt-1 text-[10px] text-[#594a3b]">
-            Your intelligence companion
+            Created by Tahmid Alam
           </p>
         </div>
 
@@ -356,6 +432,15 @@ export default function Home() {
                         AETHRIX
                       </p>
                     )}
+
+                    {msg.imageDataUrl && (
+                      <img
+                        src={msg.imageDataUrl}
+                        alt="Uploaded image"
+                        className="mb-3 max-h-72 max-w-full rounded-xl border border-[#765536]/40 object-contain"
+                      />
+                    )}
+
                     {msg.text}
                   </div>
                 </div>
@@ -374,7 +459,62 @@ export default function Home() {
         <div className="px-4 pb-6 md:px-12 md:pb-9">
           <div className="mx-auto max-w-3xl">
 
-            <div className="flex items-end gap-3 rounded-2xl border border-[#63472e]/60 bg-[#1c1510] p-3 shadow-2xl shadow-black/20 transition focus-within:border-[#a47b4e]">
+            {selectedImage && (
+              <div className="mb-3 flex items-center gap-3 rounded-xl border border-[#63472e]/60 bg-[#1c1510] p-3">
+                <img
+                  src={selectedImage.dataUrl}
+                  alt="Image preview"
+                  className="h-16 w-16 rounded-lg object-cover"
+                />
+
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm text-[#e6c59b]">
+                    {selectedImage.name}
+                  </p>
+                  <p className="text-xs text-[#806c55]">
+                    Image ready to send
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => setSelectedImage(null)}
+                  className="rounded-lg px-3 py-2 text-sm text-red-400 hover:bg-red-950/40"
+                  title="Remove image"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-end gap-2 rounded-2xl border border-[#63472e]/60 bg-[#1c1510] p-3 shadow-2xl shadow-black/20 transition focus-within:border-[#a47b4e]">
+
+              <label
+  htmlFor="aethrix-image-upload"
+  style={{
+    width: "48px",
+    height: "48px",
+    minWidth: "48px",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    color: "white",
+    backgroundColor: "#63472e",
+    fontSize: "30px",
+    cursor: "pointer",
+    borderRadius: "12px",
+  }}
+>
+  +
+</label>
+
+              <input
+                id="aethrix-image-upload"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleImageUpload}
+                disabled={isLoading}
+                className="hidden"
+              />
 
               <textarea
                 value={message}
@@ -392,7 +532,7 @@ export default function Home() {
 
               <button
                 onClick={sendMessage}
-                disabled={!message.trim() || isLoading}
+                disabled={(!message.trim() && !selectedImage) || isLoading}
                 className="mb-1 rounded-xl bg-[#9a7046] px-5 py-3 text-sm font-medium text-[#120d08] transition hover:bg-[#bd9566] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {isLoading ? "..." : "↑"}
