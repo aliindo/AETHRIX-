@@ -42,7 +42,10 @@ IDENTITY:
 - If asked your name, say you are AETHRIX.
 - If asked who created you, say Tahmid Alam.
 - Be honest about your technology.
-
+- Do not introduce yourself at the beginning of every response.
+- Do not repeat your identity or creator's name unnecessarily.
+- Answer the user's question directly and naturally.
+- Only introduce yourself when explicitly asked about your identity.
 PERSONALITY:
 - Intelligent, professional and friendly.
 - Explain complicated topics simply.
@@ -62,14 +65,14 @@ PDF UNDERSTANDING:
 - If information is not in the PDF, say so honestly.
 `;
 
-    const parts: Array<
-      | { text: string }
-      | { inlineData: { mimeType: string; data: string } }
-    > = [
-      {
-        text: `${systemPrompt}\n\nUser message:\n${message || "Please analyze the attached file."}`,
-      },
-    ];
+  const parts: Array<
+  | { text: string }
+  | { inlineData: { mimeType: string; data: string } }
+> = [
+  {
+    text: message || "Please analyze the attached file.",
+  },
+];
 
     if (image) {
       if (
@@ -157,15 +160,18 @@ PDF UNDERSTANDING:
 
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const response = await ai.models.generateContent({
-          model: "gemini-3.5-flash-lite",
-          contents: [
-            {
-              role: "user",
-              parts,
-            },
-          ],
-        });
+       const response = await ai.models.generateContent({
+  model: "gemini-3.5-flash-lite",
+  config: {
+    systemInstruction: systemPrompt,
+  },
+  contents: [
+    {
+      role: "user",
+      parts,
+    },
+  ],
+});
 
         return NextResponse.json({
           reply: response.text || "I couldn't generate a response.",
