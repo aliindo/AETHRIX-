@@ -1,7 +1,8 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import pptxgen from "pptxgenjs";
 
 type Message = {
   id: number;
@@ -18,7 +19,6 @@ type Conversation = {
 };
 
 type SelectedImage = {
-  name: string;
   mimeType: string;
   dataUrl: string;
 };
@@ -29,16 +29,69 @@ type SelectedFile = {
   dataUrl: string;
 };
 
+type PresentationSlide = {
+  title: string;
+  subtitle: string;
+  bullets: string[];
+  visualTitle: string;
+  visualItems: string[];
+  takeaway: string;
+  sources: string[];
+};
+
+type PresentationData = {
+  title: string;
+  subtitle: string;
+  slides: PresentationSlide[];
+};
+
+const tools = [
+  { icon: "✧", name: "Image Creator", desc: "Create images with AI" },
+  { icon: "▤", name: "Presentation Studio", desc: "Create academic presentations" },
+  { icon: "</>", name: "Coding Studio", desc: "Build and debug code" },
+  { icon: "▧", name: "Document Lab", desc: "Work with PDF documents" },
+];
+
+const MAX_FILE_SIZE = 2 * 1024 * 1024;
+
+const COLORS = {
+  navy: "142D4E",
+  blue: "3478B8",
+  pale: "EAF1F8",
+  ink: "243449",
+  muted: "718096",
+  white: "FFFFFF",
+  gold: "C59A5B",
+};
+
 export default function Home() {
+  const [activeTool, setActiveTool] = useState("Assistant");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [message, setMessage] = useState("");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState("");
-  const [message, setMessage] = useState("");
-  const [selectedImage, setSelectedImage] =
-    useState<SelectedImage | null>(null);
-  const [selectedFile, setSelectedFile] =
-    useState<SelectedFile | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+
+  const [selectedImage, setSelectedImage] =
+    useState<SelectedImage | null>(null);
+
+  const [selectedFile, setSelectedFile] =
+    useState<SelectedFile | null>(null);
+
+  const [documentQuestion, setDocumentQuestion] = useState("");
+  const [documentLoading, setDocumentLoading] = useState(false);
+  const [documentReply, setDocumentReply] = useState("");
+
+  const [presentationTopic, setPresentationTopic] = useState("");
+  const [presentationSlides, setPresentationSlides] = useState("8");
+  const [presentationLoading, setPresentationLoading] = useState(false);
+  const [presentationError, setPresentationError] = useState("");
+  const [presentationData, setPresentationData] =
+    useState<PresentationData | null>(null);
+
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     try {
@@ -97,6 +150,7 @@ export default function Home() {
 
     setConversations((previous) => [newChat, ...previous]);
     setActiveId(newChat.id);
+    setActiveTool("Assistant");
     setMessage("");
     setSelectedImage(null);
     setSelectedFile(null);
@@ -118,8 +172,6 @@ export default function Home() {
 
       setConversations([newChat]);
       setActiveId(newChat.id);
-      setSelectedImage(null);
-      setSelectedFile(null);
       return;
     }
 
@@ -133,101 +185,91 @@ export default function Home() {
     }
   }
 
-  function handleImageUpload(
-    event: React.ChangeEvent<HTMLInputElement>
+  function readFileAsDataURL(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          resolve(reader.result);
+        } else {
+          reject(new Error("Could not read file."));
+        }
+      };
+
+      reader.onerror = () => reject(new Error("File reading failed."));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleImageUpload(
+    e: React.ChangeEvent<HTMLInputElement>
   ) {
-    const file = event.target.files?.[0];
+    const file = e.target.files?.[0];
+    e.target.value = "";
 
     if (!file) return;
 
-    const allowedTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-    ];
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
 
     if (!allowedTypes.includes(file.type)) {
-      alert("Please upload a JPG, PNG, or WEBP image.");
-      event.target.value = "";
+      alert("Please select a JPG, PNG or WEBP image.");
       return;
     }
 
-    if (file.size > 2 * 1024 * 1024) {
-      alert("Image size must be less than 2 MB.");
-      event.target.value = "";
+    if (file.size > MAX_FILE_SIZE) {
+      alert("Image must be smaller than 2 MB.");
       return;
     }
 
-    const reader = new FileReader();
+    try {
+      const dataUrl = await readFileAsDataURL(file);
 
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setSelectedImage({
-          name: file.name,
-          mimeType: file.type,
-          dataUrl: reader.result,
-        });
-
-        setSelectedFile(null);
-      }
-    };
-
-    reader.onerror = () => {
-      alert("Could not read this image. Please try again.");
-    };
-
-    reader.readAsDataURL(file);
-    event.target.value = "";
+      setSelectedImage({
+        mimeType: file.type,
+        dataUrl,
+      });
+    } catch {
+      alert("Could not read the image.");
+    }
   }
 
-  function handleFileUpload(
-    event: React.ChangeEvent<HTMLInputElement>
+  async function handleFileUpload(
+    e: React.ChangeEvent<HTMLInputElement>
   ) {
-    const file = event.target.files?.[0];
+    const file = e.target.files?.[0];
+    e.target.value = "";
 
     if (!file) return;
 
     if (file.type !== "application/pdf") {
-      alert("Please upload a PDF file.");
-      event.target.value = "";
+      alert("Please select a PDF file.");
       return;
     }
 
-    if (file.size > 2 * 1024 * 1024) {
-      alert("PDF size must be less than 2 MB.");
-      event.target.value = "";
+    if (file.size > MAX_FILE_SIZE) {
+      alert("PDF must be smaller than 2 MB.");
       return;
     }
 
-    const reader = new FileReader();
+    try {
+      const dataUrl = await readFileAsDataURL(file);
 
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setSelectedFile({
-          name: file.name,
-          mimeType: file.type,
-          dataUrl: reader.result,
-        });
-
-        setSelectedImage(null);
-      }
-    };
-
-    reader.onerror = () => {
-      alert("Could not read this PDF.");
-    };
-
-    reader.readAsDataURL(file);
-    event.target.value = "";
+      setSelectedFile({
+        name: file.name,
+        mimeType: file.type,
+        dataUrl,
+      });
+    } catch {
+      alert("Could not read the PDF.");
+    }
   }
 
   async function sendMessage() {
     const text = message.trim();
-    const imageToSend = selectedImage;
-    const fileToSend = selectedFile;
 
     if (
-      (!text && !imageToSend && !fileToSend) ||
+      (!text && !selectedImage && !selectedFile) ||
       !activeId ||
       isLoading
     ) {
@@ -235,21 +277,15 @@ export default function Home() {
     }
 
     const chatId = activeId;
+    const imageToSend = selectedImage;
+    const fileToSend = selectedFile;
 
     const userMessage: Message = {
       id: Date.now(),
-      text:
-        text ||
-        (imageToSend
-          ? "Please analyze this image."
-          : "Please analyze this PDF."),
+      text,
       role: "user",
-      ...(imageToSend
-        ? { imageDataUrl: imageToSend.dataUrl }
-        : {}),
-      ...(fileToSend
-        ? { fileName: fileToSend.name }
-        : {}),
+      imageDataUrl: imageToSend?.dataUrl,
+      fileName: fileToSend?.name,
     };
 
     setConversations((previous) =>
@@ -259,12 +295,7 @@ export default function Home() {
               ...chat,
               title:
                 chat.messages.length === 0
-                  ? (
-                      text ||
-                      (imageToSend
-                        ? "Image analysis"
-                        : "PDF analysis")
-                    ).slice(0, 30)
+                  ? text.slice(0, 30) || "Attachment"
                   : chat.title,
               messages: [...chat.messages, userMessage],
             }
@@ -284,11 +315,7 @@ export default function Home() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          message:
-            text ||
-            (imageToSend
-              ? "Please analyze this image."
-              : "Please analyze this PDF."),
+          message: text,
           image: imageToSend
             ? {
                 mimeType: imageToSend.mimeType,
@@ -315,25 +342,24 @@ export default function Home() {
         throw new Error(data.error || "AI request failed.");
       }
 
-      const aiMessage: Message = {
-        id: Date.now() + 1,
-        text: data.reply,
-        role: "assistant",
-      };
-
       setConversations((previous) =>
         previous.map((chat) =>
           chat.id === chatId
             ? {
                 ...chat,
-                messages: [...chat.messages, aiMessage],
+                messages: [
+                  ...chat.messages,
+                  {
+                    id: Date.now() + 1,
+                    text: data.reply,
+                    role: "assistant",
+                  },
+                ],
               }
             : chat
         )
       );
     } catch (error) {
-      console.error("AETHRIX Error:", error);
-
       setConversations((previous) =>
         previous.map((chat) =>
           chat.id === chatId
@@ -346,7 +372,7 @@ export default function Home() {
                     text:
                       error instanceof Error
                         ? error.message
-                        : "Sorry, I couldn't connect to the AI.",
+                        : "AI connection failed.",
                     role: "assistant",
                   },
                 ],
@@ -356,6 +382,684 @@ export default function Home() {
       );
     } finally {
       setIsLoading(false);
+    }
+  }
+
+  async function generatePresentation() {
+    if (!presentationTopic.trim() || presentationLoading) return;
+
+    setPresentationLoading(true);
+    setPresentationError("");
+    setPresentationData(null);
+
+    const slideCount = Number(presentationSlides);
+
+    const prompt = `
+You are an expert academic researcher and professional presentation designer.
+
+Create a detailed university-level presentation.
+
+TOPIC: ${presentationTopic.trim()}
+NUMBER OF CONTENT SLIDES: ${slideCount}
+
+AUDIENCE:
+University students and academic teachers.
+
+CONTENT REQUIREMENTS:
+- Use clear, informative university-level academic language.
+- Each slide must contain 3 to 5 meaningful bullet points.
+- Each bullet should explain a complete idea, not just a short phrase.
+- Give useful examples and practical explanations.
+- Include Bangladesh-specific context whenever relevant.
+- Avoid repeating the same information.
+- Explain important terms and concepts.
+- Build a logical flow from introduction to conclusion.
+- Include challenges, causes, impacts and solutions where relevant.
+- The final slide must contain meaningful conclusions.
+- Never invent statistics, research findings or references.
+- Do not make unsupported claims.
+
+VISUAL REQUIREMENTS:
+Every slide must have a visual concept that can be recreated using PowerPoint shapes.
+
+Examples:
+- Process flow
+- Timeline
+- Comparison
+- Cause and effect
+- Hierarchy
+- Lifecycle
+- Problem and solution
+- System diagram
+- Key concept cards
+
+For every slide, provide:
+- visualTitle: title of the diagram or visual.
+- visualItems: 3 to 5 short labels for diagram elements.
+- takeaway: one important sentence to remember.
+
+SOURCES:
+- Include reliable source names or URLs only when you know them.
+- Never invent a source.
+- If no reliable source is known, return an empty array.
+
+Return ONLY valid JSON. No markdown fences.
+
+Exact structure:
+{
+  "title": "Presentation title",
+  "subtitle": "Short presentation subtitle",
+  "slides": [
+    {
+      "title": "Slide heading",
+      "subtitle": "Short explanation",
+      "bullets": [
+        "Detailed academic explanation",
+        "Detailed academic explanation",
+        "Detailed academic explanation"
+      ],
+      "visualTitle": "Visual heading",
+      "visualItems": [
+        "First stage",
+        "Second stage",
+        "Third stage"
+      ],
+      "takeaway": "Important takeaway",
+      "sources": []
+    }
+  ]
+}
+
+Return exactly ${slideCount} content slides.
+`;
+
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          message: prompt,
+          image: null,
+          file: null,
+          history: [],
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Presentation generation failed.");
+      }
+
+      const rawReply = String(data.reply || "");
+      const firstBrace = rawReply.indexOf("{");
+      const lastBrace = rawReply.lastIndexOf("}");
+
+      if (firstBrace === -1 || lastBrace === -1) {
+        throw new Error(
+          "AI returned an invalid presentation format. Please try again."
+        );
+      }
+
+      const parsed = JSON.parse(
+        rawReply.slice(firstBrace, lastBrace + 1)
+      );
+
+      if (!parsed.title || !Array.isArray(parsed.slides)) {
+        throw new Error("The generated presentation is incomplete.");
+      }
+
+      const cleanedSlides: PresentationSlide[] = parsed.slides.map(
+        (slide: Record<string, unknown>) => ({
+          title: String(slide.title || "Untitled slide"),
+          subtitle: String(slide.subtitle || ""),
+          bullets: Array.isArray(slide.bullets)
+            ? slide.bullets.map((item: unknown) => String(item))
+            : [],
+          visualTitle: String(slide.visualTitle || "Key concepts"),
+          visualItems: Array.isArray(slide.visualItems)
+            ? slide.visualItems.map((item: unknown) => String(item))
+            : [],
+          takeaway: String(slide.takeaway || ""),
+          sources: Array.isArray(slide.sources)
+            ? slide.sources.map((item: unknown) => String(item))
+            : [],
+        })
+      );
+
+      if (cleanedSlides.length === 0) {
+        throw new Error("No slides were generated.");
+      }
+
+      setPresentationData({
+        title: String(parsed.title),
+        subtitle: String(parsed.subtitle || ""),
+        slides: cleanedSlides,
+      });
+    } catch (error) {
+      setPresentationError(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong. Please try again."
+      );
+    } finally {
+      setPresentationLoading(false);
+    }
+  }
+
+  async function exportPresentation() {
+    if (!presentationData) return;
+
+    try {
+      const pptx = new pptxgen();
+
+      pptx.layout = "LAYOUT_WIDE";
+      pptx.author = "AETHRIX";
+      pptx.subject = presentationData.title;
+      pptx.title = presentationData.title;
+      pptx.company = "AETHRIX";
+
+      pptx.theme = {
+        headFontFace: "Aptos Display",
+        bodyFontFace: "Aptos",
+      };
+
+      const navy = COLORS.navy;
+      const blue = COLORS.blue;
+      const pale = COLORS.pale;
+      const ink = COLORS.ink;
+      const muted = COLORS.muted;
+      const white = COLORS.white;
+      const gold = COLORS.gold;
+
+      // COVER SLIDE
+      const cover = pptx.addSlide();
+      cover.background = { color: "F7F9FC" };
+
+      cover.addShape(pptx.ShapeType.rect, {
+        x: 0,
+        y: 0,
+        w: 4.15,
+        h: 7.5,
+        line: { color: navy, transparency: 100 },
+        fill: { color: navy },
+      });
+
+      cover.addShape(pptx.ShapeType.rect, {
+        x: 0.65,
+        y: 0.8,
+        w: 0.7,
+        h: 0.07,
+        line: { color: gold, transparency: 100 },
+        fill: { color: gold },
+      });
+
+      cover.addText("AETHRIX", {
+        x: 0.65,
+        y: 1.05,
+        w: 3,
+        h: 0.5,
+        fontFace: "Aptos Display",
+        fontSize: 21,
+        bold: true,
+        charSpacing: 3,
+        color: white,
+      });
+
+      cover.addText("ACADEMIC\nPRESENTATION", {
+        x: 0.65,
+        y: 2.2,
+        w: 3.1,
+        h: 1.5,
+        fontFace: "Aptos Display",
+        fontSize: 25,
+        bold: true,
+        color: white,
+        valign: "middle",
+        fit: "shrink",
+      });
+
+      cover.addText("KNOWLEDGE  /  RESEARCH  /  IDEAS", {
+        x: 0.65,
+        y: 6.45,
+        w: 3.2,
+        h: 0.3,
+        fontSize: 9,
+        bold: true,
+        charSpacing: 1,
+        color: "B8C9DB",
+      });
+
+      cover.addText(presentationData.title, {
+        x: 4.9,
+        y: 2.0,
+        w: 7.5,
+        h: 1.8,
+        fontFace: "Aptos Display",
+        fontSize: 31,
+        bold: true,
+        color: navy,
+        valign: "middle",
+        fit: "shrink",
+        margin: 0,
+      });
+
+      cover.addShape(pptx.ShapeType.rect, {
+        x: 4.95,
+        y: 4.05,
+        w: 1.15,
+        h: 0.07,
+        line: { color: blue, transparency: 100 },
+        fill: { color: blue },
+      });
+
+      cover.addText(
+        presentationData.subtitle || "An academic exploration",
+        {
+          x: 4.95,
+          y: 4.45,
+          w: 7,
+          h: 0.9,
+          fontSize: 17,
+          color: muted,
+          valign: "top",
+          fit: "shrink",
+        }
+      );
+
+      cover.addText("PREPARED WITH AETHRIX PRESENTATION STUDIO", {
+        x: 4.95,
+        y: 6.65,
+        w: 7,
+        h: 0.25,
+        fontSize: 9,
+        bold: true,
+        charSpacing: 1,
+        color: muted,
+      });
+
+      // CONTENT SLIDES
+      presentationData.slides.forEach((item, index) => {
+        const slide = pptx.addSlide();
+        slide.background = { color: "F7F9FC" };
+
+        slide.addShape(pptx.ShapeType.rect, {
+          x: 0,
+          y: 0,
+          w: 13.333,
+          h: 0.13,
+          line: { color: navy, transparency: 100 },
+          fill: { color: navy },
+        });
+
+        slide.addText(
+          `AETHRIX  /  ${String(index + 1).padStart(2, "0")}`,
+          {
+            x: 0.65,
+            y: 0.38,
+            w: 4,
+            h: 0.25,
+            fontSize: 9,
+            bold: true,
+            charSpacing: 1.5,
+            color: blue,
+          }
+        );
+
+        slide.addText(item.title, {
+          x: 0.65,
+          y: 0.8,
+          w: 12,
+          h: 0.65,
+          fontFace: "Aptos Display",
+          fontSize: 25,
+          bold: true,
+          color: navy,
+          fit: "shrink",
+          valign: "middle",
+          margin: 0,
+        });
+
+        if (item.subtitle) {
+          slide.addText(item.subtitle, {
+            x: 0.68,
+            y: 1.48,
+            w: 11.9,
+            h: 0.38,
+            fontSize: 11,
+            color: muted,
+            fit: "shrink",
+          });
+        }
+
+        slide.addShape(pptx.ShapeType.line, {
+          x: 0.65,
+          y: 1.95,
+          w: 12,
+          h: 0,
+          line: { color: "DCE5EF", width: 1 },
+        });
+
+        // LEFT CONTENT PANEL
+        slide.addText("KEY DISCUSSION", {
+          x: 0.75,
+          y: 2.2,
+          w: 5.2,
+          h: 0.25,
+          fontSize: 9,
+          bold: true,
+          charSpacing: 1.4,
+          color: blue,
+        });
+
+        const bulletCount = Math.max(item.bullets.length, 1);
+        const bulletHeight = Math.min(0.82, 3.55 / bulletCount);
+
+        item.bullets.slice(0, 5).forEach((bullet, bulletIndex) => {
+          const y = 2.62 + bulletIndex * bulletHeight;
+
+          slide.addShape(pptx.ShapeType.ellipse, {
+            x: 0.82,
+            y: y + 0.12,
+            w: 0.11,
+            h: 0.11,
+            line: { color: blue, transparency: 100 },
+            fill: { color: blue },
+          });
+
+          slide.addText(bullet, {
+            x: 1.08,
+            y,
+            w: 4.65,
+            h: bulletHeight - 0.06,
+            fontFace: "Aptos",
+            fontSize: 12,
+            color: ink,
+            valign: "top",
+            fit: "shrink",
+            margin: 0.03,
+            breakLine: false,
+          });
+        });
+
+        // RIGHT VISUAL PANEL
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 6.15,
+          y: 2.2,
+          w: 6.4,
+          h: 3.85,
+          line: { color: "DCE5EF", width: 1 },
+          fill: { color: white },
+        });
+
+        slide.addText(item.visualTitle || "KEY CONCEPTS", {
+          x: 6.5,
+          y: 2.5,
+          w: 5.7,
+          h: 0.35,
+          fontFace: "Aptos Display",
+          fontSize: 15,
+          bold: true,
+          color: navy,
+          fit: "shrink",
+        });
+
+        const visualItems =
+          item.visualItems.length > 0
+            ? item.visualItems.slice(0, 5)
+            : ["Concept", "Analysis", "Outcome"];
+
+        const visualTop = 3.1;
+        const visualGap = 0.12;
+        const availableHeight = 2.5;
+
+        const cardHeight = Math.min(
+          0.58,
+          (availableHeight - visualGap * (visualItems.length - 1)) /
+            visualItems.length
+        );
+
+        visualItems.forEach((visualItem, visualIndex) => {
+          const y =
+            visualTop + visualIndex * (cardHeight + visualGap);
+
+          slide.addShape(pptx.ShapeType.roundRect, {
+            x: 6.55,
+            y,
+            w: 5.55,
+            h: cardHeight,
+            line: {
+              color: visualIndex % 2 === 0 ? "D6E5F4" : "E1E8F0",
+              width: 0.8,
+            },
+            fill: {
+              color: visualIndex % 2 === 0 ? "EFF5FB" : "F6F8FB",
+            },
+          });
+
+          slide.addShape(pptx.ShapeType.ellipse, {
+            x: 6.75,
+            y: y + cardHeight / 2 - 0.12,
+            w: 0.24,
+            h: 0.24,
+            line: { color: blue, transparency: 100 },
+            fill: { color: blue },
+          });
+
+          slide.addText(String(visualIndex + 1), {
+            x: 6.75,
+            y: y + cardHeight / 2 - 0.105,
+            w: 0.24,
+            h: 0.2,
+            fontSize: 8,
+            bold: true,
+            color: white,
+            align: "center",
+            valign: "middle",
+            margin: 0,
+          });
+
+          slide.addText(visualItem, {
+            x: 7.15,
+            y: y + 0.04,
+            w: 4.65,
+            h: cardHeight - 0.08,
+            fontSize: 11,
+            bold: true,
+            color: navy,
+            valign: "middle",
+            fit: "shrink",
+            margin: 0.02,
+          });
+        });
+
+        // TAKEAWAY PANEL
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: 0.75,
+          y: 6.25,
+          w: 11.8,
+          h: 0.55,
+          line: { color: "D7E5F2", width: 0.8 },
+          fill: { color: pale },
+        });
+
+        slide.addText("KEY TAKEAWAY", {
+          x: 0.95,
+          y: 6.37,
+          w: 1.45,
+          h: 0.2,
+          fontSize: 8,
+          bold: true,
+          charSpacing: 0.8,
+          color: blue,
+        });
+
+        slide.addText(
+          item.takeaway || "Review the key points discussed.",
+          {
+            x: 2.45,
+            y: 6.33,
+            w: 9.75,
+            h: 0.32,
+            fontSize: 10,
+            color: ink,
+            valign: "middle",
+            fit: "shrink",
+          }
+        );
+
+        slide.addText("AETHRIX  |  ACADEMIC PRESENTATION", {
+          x: 0.75,
+          y: 7.02,
+          w: 6,
+          h: 0.18,
+          fontSize: 8,
+          color: muted,
+        });
+
+        slide.addText(String(index + 1), {
+          x: 12,
+          y: 7.02,
+          w: 0.4,
+          h: 0.18,
+          fontSize: 8,
+          color: muted,
+          align: "right",
+        });
+
+        // SOURCE NOTES
+        if (item.sources.length > 0) {
+          const sourceSlide = pptx.addSlide();
+          sourceSlide.background = { color: "F7F9FC" };
+
+          sourceSlide.addText("REFERENCES", {
+            x: 0.8,
+            y: 0.8,
+            w: 10,
+            h: 0.6,
+            fontFace: "Aptos Display",
+            fontSize: 26,
+            bold: true,
+            color: navy,
+          });
+
+          sourceSlide.addText(
+            `Sources associated with: ${item.title}`,
+            {
+              x: 0.8,
+              y: 1.5,
+              w: 11,
+              h: 0.35,
+              fontSize: 12,
+              color: muted,
+            }
+          );
+
+          item.sources.forEach((source, sourceIndex) => {
+            sourceSlide.addShape(pptx.ShapeType.ellipse, {
+              x: 0.9,
+              y: 2.2 + sourceIndex * 0.65,
+              w: 0.16,
+              h: 0.16,
+              line: { color: blue, transparency: 100 },
+              fill: { color: blue },
+            });
+
+            sourceSlide.addText(source, {
+              x: 1.25,
+              y: 2.12 + sourceIndex * 0.65,
+              w: 10.8,
+              h: 0.45,
+              fontSize: 12,
+              color: ink,
+              fit: "shrink",
+              valign: "middle",
+            });
+          });
+
+          sourceSlide.addText("AETHRIX  |  REFERENCES", {
+            x: 0.8,
+            y: 7.02,
+            w: 6,
+            h: 0.18,
+            fontSize: 8,
+            color: muted,
+          });
+        }
+      });
+
+      // FINAL CONCLUSION SLIDE
+      const ending = pptx.addSlide();
+      ending.background = { color: navy };
+
+      ending.addText("AETHRIX", {
+        x: 0.8,
+        y: 0.65,
+        w: 4,
+        h: 0.35,
+        fontSize: 13,
+        bold: true,
+        charSpacing: 3,
+        color: "D5B37E",
+      });
+
+      ending.addShape(pptx.ShapeType.rect, {
+        x: 0.85,
+        y: 1.35,
+        w: 0.9,
+        h: 0.06,
+        line: { color: gold, transparency: 100 },
+        fill: { color: gold },
+      });
+
+      ending.addText("THANK YOU", {
+        x: 0.85,
+        y: 2.15,
+        w: 11.5,
+        h: 1.1,
+        fontFace: "Aptos Display",
+        fontSize: 42,
+        bold: true,
+        color: white,
+        fit: "shrink",
+      });
+
+      ending.addText(presentationData.title, {
+        x: 0.9,
+        y: 3.45,
+        w: 10.5,
+        h: 0.8,
+        fontSize: 18,
+        color: "C5D4E5",
+        fit: "shrink",
+      });
+
+      ending.addText("END OF PRESENTATION", {
+        x: 0.9,
+        y: 6.55,
+        w: 5,
+        h: 0.3,
+        fontSize: 9,
+        bold: true,
+        charSpacing: 2,
+        color: "B8C9DB",
+      });
+
+      const safeTitle = presentationData.title
+        .replace(/[^a-z0-9]/gi, "_")
+        .slice(0, 50);
+
+      await pptx.writeFile({
+        fileName: `${safeTitle || "AETHRIX_Presentation"}.pptx`,
+      });
+    } catch (error) {
+      setPresentationError(
+        error instanceof Error
+          ? `PowerPoint export failed: ${error.message}`
+          : "PowerPoint export failed."
+      );
     }
   }
 
@@ -369,133 +1073,162 @@ export default function Home() {
 
   return (
     <main className="flex min-h-screen bg-[#100d0a] text-[#eee5d8]">
-      <aside className="hidden w-72 shrink-0 flex-col border-r border-[#493522]/40 bg-[#17110c] p-5 md:flex">
-        <div className="mb-10">
-          <h1 className="text-2xl font-semibold tracking-[0.18em] text-[#d9b889]">
+      <aside
+        className={`${
+          sidebarOpen ? "w-72" : "w-0"
+        } shrink-0 overflow-hidden border-r border-[#493522]/40 bg-[#17110c] transition-all duration-300`}
+      >
+        <div className="flex h-full min-h-screen flex-col p-5">
+          <h1 className="mb-2 text-2xl font-semibold tracking-[0.18em] text-[#d9b889]">
             AETHRIX
           </h1>
-          <p className="mt-2 text-[10px] tracking-[0.3em] text-[#806c55]">
+
+          <p className="mb-9 text-[10px] tracking-[0.3em] text-[#806c55]">
             INTELLIGENCE REDEFINED
           </p>
-        </div>
 
-        <button
-          onClick={createNewChat}
-          disabled={isLoading}
-          className="w-full rounded-xl border border-[#765536]/50 bg-[#302216] px-4 py-3 text-left text-sm text-[#e6c59b] transition hover:bg-[#44301e] disabled:opacity-50"
-        >
-          <span className="mr-2">＋</span>
-          New conversation
-        </button>
+          <button
+            onClick={createNewChat}
+            disabled={isLoading}
+            className="mb-7 rounded-xl border border-[#765536]/50 bg-[#302216] p-3 text-left text-sm text-[#e6c59b] hover:bg-[#44301e]"
+          >
+            ＋ New Chat
+          </button>
 
-        <p className="mb-3 mt-9 text-[10px] font-semibold tracking-[0.25em] text-[#806c55]">
-          YOUR CONVERSATIONS
-        </p>
+          <p className="mb-4 text-[10px] tracking-[0.25em] text-[#806c55]">
+            WORKSPACE
+          </p>
 
-        <div className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
-          {conversations.map((chat) => (
-            <div
-              key={chat.id}
-              className={`flex items-center gap-2 rounded-lg px-2 transition ${
-                activeId === chat.id
-                  ? "bg-[#302216]"
-                  : "hover:bg-[#241b13]"
+          {tools.map((tool) => (
+            <button
+              key={tool.name}
+              onClick={() => setActiveTool(tool.name)}
+              className={`mb-2 flex items-center gap-3 rounded-xl p-3 text-left transition ${
+                activeTool === tool.name
+                  ? "bg-[#302216] text-[#e6c59b]"
+                  : "text-[#a99882] hover:bg-[#241b13]"
               }`}
             >
-              <button
-                onClick={() => {
-                  if (isLoading) return;
-                  setActiveId(chat.id);
-                  setMessage("");
-                  setSelectedImage(null);
-                  setSelectedFile(null);
-                }}
-                className={`min-w-0 flex-1 truncate py-3 text-left text-sm ${
-                  activeId === chat.id
-                    ? "text-[#e4c49a]"
-                    : "text-[#9b8a76]"
-                }`}
-              >
-                ◈ &nbsp; {chat.title}
-              </button>
-
-              <button
-                onClick={() => deleteChat(chat.id)}
-                disabled={isLoading}
-                title="Delete conversation"
-                className="rounded-md px-2 py-2 text-xs text-[#9b7559] transition hover:bg-red-950 hover:text-red-400 disabled:opacity-40"
-              >
-                🗑
-              </button>
-            </div>
+              <span className="text-xl">{tool.icon}</span>
+              <span className="text-sm">{tool.name}</span>
+            </button>
           ))}
-        </div>
 
-        <div className="mt-auto border-t border-[#493522]/40 pt-5">
-          <p className="text-xs text-[#806c55]">AETHRIX AI</p>
-          <p className="mt-1 text-[10px] text-[#594a3b]">
-            Created by Tahmid Alam
-          </p>
+          <div className="mt-8 min-h-0 flex-1 border-t border-[#493522]/40 pt-5">
+            <p className="mb-4 text-[10px] tracking-[0.25em] text-[#806c55]">
+              RECENT CONVERSATIONS
+            </p>
+
+            <div className="max-h-[45vh] space-y-2 overflow-y-auto">
+              {conversations.map((chat) => (
+                <div
+                  key={chat.id}
+                  className={`flex items-center gap-1 rounded-lg ${
+                    activeId === chat.id
+                      ? "bg-[#302216]"
+                      : "hover:bg-[#241b13]"
+                  }`}
+                >
+                  <button
+                    onClick={() => {
+                      setActiveId(chat.id);
+                      setActiveTool("Assistant");
+                      setMessage("");
+                      setSelectedImage(null);
+                      setSelectedFile(null);
+                    }}
+                    className="min-w-0 flex-1 truncate p-3 text-left text-xs text-[#c6a77d]"
+                  >
+                    ◈ {chat.title}
+                  </button>
+
+                  <button
+                    onClick={() => deleteChat(chat.id)}
+                    disabled={isLoading}
+                    title="Delete chat"
+                    className="px-2 text-xs text-[#9b7559] hover:text-red-400"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="border-t border-[#493522]/40 pt-5">
+            <button
+              onClick={() => setActiveTool("Support the Creator")}
+              className="w-full rounded-xl p-3 text-left text-sm text-[#d9b889] transition hover:bg-[#302216]"
+            >
+              ♡ Support the Creator
+            </button>
+
+            <p className="mt-3 text-[10px] text-[#594a3b]">
+              Created by Tahmid Alam
+            </p>
+          </div>
         </div>
       </aside>
 
-      <section className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <header className="flex h-16 items-center justify-between border-b border-[#493522]/40 px-5 md:px-8">
-          <div className="flex items-center gap-3">
-            <span className="text-lg text-[#c6a77d] md:hidden">◈</span>
-            <span className="text-sm text-[#c6a77d]">AETHRIX</span>
-            <span className="text-xs text-[#705b45]">/ Assistant</span>
-          </div>
+      <section className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-16 items-center justify-between border-b border-[#493522]/40 px-5">
+          <button
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            className="text-xl text-[#c6a77d]"
+          >
+            ☰
+          </button>
 
-          <div className="rounded-full border border-[#493522]/50 px-3 py-1.5 text-[10px] tracking-widest text-[#b99b75]">
-            PERSONAL WORKSPACE
-          </div>
+          <span className="text-xs tracking-[0.2em] text-[#b99b75]">
+            {activeTool.toUpperCase()}
+          </span>
+
+          <span className="text-xs text-[#806c55]">V1.0</span>
         </header>
 
-        <div className="flex flex-1 flex-col overflow-y-auto px-4 py-8 md:px-12">
-          {!activeChat || activeChat.messages.length === 0 ? (
+        <div className="flex flex-1 flex-col overflow-y-auto px-5 py-10">
+          {activeTool === "Assistant" &&
+          (!activeChat || activeChat.messages.length === 0) ? (
             <div className="m-auto w-full max-w-2xl text-center">
-              <div className="mb-7 text-5xl text-[#a47b4e]">◈</div>
+              <div className="mb-6 text-5xl text-[#a47b4e]">◈</div>
 
               <p className="mb-4 text-[10px] tracking-[0.4em] text-[#9b7955]">
                 INTELLIGENCE WITHOUT BOUNDARIES
               </p>
 
-              <h2 className="text-3xl font-light leading-tight text-[#eee5d8] md:text-5xl">
-                What can I help
-                <span className="text-[#bd9566]"> you </span>
-                with?
+              <h2 className="text-3xl font-light md:text-5xl">
+                Welcome to{" "}
+                <span className="text-[#bd9566]">AETHRIX</span>
               </h2>
 
-              <p className="mx-auto mt-5 max-w-md text-sm leading-7 text-[#806f5c]">
-                A new space for ideas, questions, discoveries and possibilities.
+              <p className="mx-auto mt-5 max-w-lg text-sm leading-7 text-[#806f5c]">
+                One intelligent workspace for your ideas, creativity,
+                documents and development.
               </p>
 
-              <div className="mt-10 grid grid-cols-1 gap-3 text-left sm:grid-cols-2">
-                <button
-                  onClick={() =>
-                    setMessage("Help me understand a complex topic.")
-                  }
-                  className="rounded-xl border border-[#493522]/50 bg-[#19130e] p-4 text-sm text-[#c6a77d] transition hover:border-[#9b7955]/60 hover:bg-[#241b13]"
-                >
-                  <span className="mb-2 block text-lg">✧</span>
-                  Explain something complex
-                </button>
-
-                <button
-                  onClick={() =>
-                    setMessage("Help me generate creative ideas.")
-                  }
-                  className="rounded-xl border border-[#493522]/50 bg-[#19130e] p-4 text-sm text-[#c6a77d] transition hover:border-[#9b7955]/60 hover:bg-[#241b13]"
-                >
-                  <span className="mb-2 block text-lg">◇</span>
-                  Generate creative ideas
-                </button>
+              <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {tools.map((tool) => (
+                  <button
+                    key={tool.name}
+                    onClick={() => setActiveTool(tool.name)}
+                    className="rounded-2xl border border-[#493522]/50 bg-[#19130e] p-6 text-left transition hover:border-[#a47b4e] hover:bg-[#241b13]"
+                  >
+                    <span className="text-2xl text-[#bd9566]">
+                      {tool.icon}
+                    </span>
+                    <h3 className="mt-4 text-sm text-[#e6c59b]">
+                      {tool.name}
+                    </h3>
+                    <p className="mt-2 text-xs text-[#806f5c]">
+                      {tool.desc}
+                    </p>
+                  </button>
+                ))}
               </div>
             </div>
-          ) : (
+          ) : activeTool === "Assistant" ? (
             <div className="mx-auto w-full max-w-3xl space-y-6">
-              {activeChat.messages.map((msg) => (
+              {activeChat?.messages.map((msg) => (
                 <div
                   key={msg.id}
                   className={`flex ${
@@ -507,8 +1240,8 @@ export default function Home() {
                   <div
                     className={`max-w-[90%] whitespace-pre-wrap rounded-2xl px-5 py-4 text-sm leading-7 ${
                       msg.role === "user"
-                        ? "rounded-br-sm border border-[#765536]/30 bg-[#302216] text-[#eee5d8]"
-                        : "rounded-bl-sm border border-[#493522]/40 bg-[#19130e] text-[#d7c5ad]"
+                        ? "border border-[#765536]/30 bg-[#302216]"
+                        : "border border-[#493522]/40 bg-[#19130e] text-[#d7c5ad]"
                     }`}
                   >
                     {msg.role === "assistant" && (
@@ -517,122 +1250,489 @@ export default function Home() {
                       </p>
                     )}
 
+                    {msg.text}
+
                     {msg.imageDataUrl && (
                       <img
                         src={msg.imageDataUrl}
                         alt="Uploaded image"
-                        className="mb-3 max-h-72 max-w-full rounded-xl border border-[#765536]/40 object-contain"
+                        className="mt-3 max-h-64 rounded-xl border border-[#765536]/30 object-contain"
                       />
                     )}
 
                     {msg.fileName && (
-                      <div className="mb-3 flex items-center gap-2 rounded-lg border border-[#765536]/40 bg-[#19130e] px-3 py-2">
-                        <span className="text-lg text-[#bd9566]">PDF</span>
-                        <span className="max-w-52 truncate text-xs text-[#e6c59b]">
+                      <div className="mt-3 flex items-center gap-3 rounded-xl border border-[#765536]/40 bg-[#1c1510] p-3">
+                        <span className="text-2xl text-[#bd9566]">▤</span>
+                        <span className="max-w-55 truncate text-xs text-[#e6c59b]">
                           {msg.fileName}
                         </span>
                       </div>
                     )}
-
-                    {msg.text}
                   </div>
                 </div>
               ))}
 
               {isLoading && (
-                <div className="text-sm text-[#bd9566]">
+                <p className="text-sm text-[#bd9566]">
                   AETHRIX is thinking...
+                </p>
+              )}
+            </div>
+          ) : activeTool === "Presentation Studio" ? (
+            <div className="mx-auto w-full max-w-6xl">
+              <div className="mb-8">
+                <p className="mb-3 text-xs font-semibold tracking-[0.25em] text-blue-400">
+                  AETHRIX WORKSPACE
+                </p>
+
+                <h2 className="text-3xl font-semibold text-white md:text-4xl">
+                  Presentation Studio
+                </h2>
+
+                <p className="mt-3 max-w-2xl text-sm leading-7 text-[#a9b6c7]">
+                  Create detailed academic presentations with structured
+                  content, visual diagrams and professional PowerPoint
+                  layouts.
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-[#34445b] bg-[#172334] p-6">
+                <label className="mb-3 block text-sm font-medium text-white">
+                  What is your presentation about?
+                </label>
+
+                <textarea
+                  value={presentationTopic}
+                  onChange={(e) => setPresentationTopic(e.target.value)}
+                  placeholder="Example: Challenges in Managing Construction Waste in Bangladesh"
+                  rows={4}
+                  className="w-full resize-y rounded-xl border border-[#40536d] bg-[#101b2a] p-4 text-sm text-white outline-none placeholder:text-[#718198] focus:border-blue-400"
+                />
+
+                <div className="mt-5 flex flex-wrap items-end gap-5">
+                  <div>
+                    <label className="mb-2 block text-sm text-[#c5d1e0]">
+                      Number of slides
+                    </label>
+
+                    <select
+                      value={presentationSlides}
+                      onChange={(e) => setPresentationSlides(e.target.value)}
+                      className="rounded-xl border border-[#40536d] bg-[#101b2a] px-4 py-3 text-sm text-white outline-none"
+                    >
+                      <option value="5">5 slides</option>
+                      <option value="8">8 slides</option>
+                      <option value="10">10 slides</option>
+                      <option value="12">12 slides</option>
+                    </select>
+                  </div>
+
+                  <button
+                    onClick={generatePresentation}
+                    disabled={
+                      !presentationTopic.trim() || presentationLoading
+                    }
+                    className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {presentationLoading
+                      ? "Generating presentation..."
+                      : "✦ Generate Presentation"}
+                  </button>
+                </div>
+
+                {presentationLoading && (
+                  <div className="mt-5 rounded-xl border border-blue-400/20 bg-blue-400/5 p-4">
+                    <p className="text-sm text-blue-200">
+                      AETHRIX is researching and organizing your slides...
+                    </p>
+                    <p className="mt-2 text-xs text-blue-300/60">
+                      This may take a little time.
+                    </p>
+                  </div>
+                )}
+
+                {presentationError && (
+                  <p className="mt-5 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
+                    {presentationError}
+                  </p>
+                )}
+              </div>
+
+              {presentationData && (
+                <div className="mt-10">
+                  <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <p className="text-xs font-semibold tracking-[0.2em] text-blue-400">
+                        PRESENTATION PREVIEW
+                      </p>
+
+                      <h3 className="mt-2 text-2xl font-semibold text-white">
+                        {presentationData.title}
+                      </h3>
+
+                      <p className="mt-2 text-sm text-[#93a4ba]">
+                        {presentationData.slides.length} content slides ·
+                        Academic edition
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={exportPresentation}
+                      className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-500"
+                    >
+                      ↓ Export PowerPoint
+                    </button>
+                  </div>
+
+                  <div className="mb-5 rounded-2xl border border-[#34445b] bg-[#172334] p-5">
+                    <p className="text-xs font-semibold tracking-wider text-blue-300">
+                      PRESENTATION OVERVIEW
+                    </p>
+                    <p className="mt-3 text-lg font-semibold text-white">
+                      {presentationData.title}
+                    </p>
+                    <p className="mt-2 text-sm leading-6 text-[#a9b6c7]">
+                      {presentationData.subtitle}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+                    {presentationData.slides.map((slide, index) => (
+                      <div
+                        key={index}
+                        className="overflow-hidden rounded-xl border border-[#d7e0eb] bg-white text-[#263445] shadow-lg"
+                      >
+                        <div className="flex items-center justify-between bg-[#142D4E] px-5 py-3">
+                          <span className="text-[10px] font-bold tracking-[0.2em] text-white">
+                            AETHRIX
+                          </span>
+                          <span className="text-[10px] tracking-wider text-blue-100">
+                            SLIDE {String(index + 1).padStart(2, "0")}
+                          </span>
+                        </div>
+
+                        <div className="p-6">
+                          <p className="text-[10px] font-bold tracking-[0.2em] text-[#3478B8]">
+                            ACADEMIC PRESENTATION
+                          </p>
+
+                          <h4 className="mt-3 text-xl font-bold leading-tight text-[#142D4E]">
+                            {slide.title}
+                          </h4>
+
+                          {slide.subtitle && (
+                            <p className="mt-2 text-xs leading-5 text-[#718096]">
+                              {slide.subtitle}
+                            </p>
+                          )}
+
+                          <div className="my-5 h-px bg-[#e4eaf1]" />
+
+                          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                            <div>
+                              <p className="mb-3 text-[10px] font-bold tracking-wider text-[#3478B8]">
+                                KEY DISCUSSION
+                              </p>
+
+                              <ul className="space-y-3">
+                                {slide.bullets.map((bullet, bulletIndex) => (
+                                  <li
+                                    key={bulletIndex}
+                                    className="flex gap-2 text-xs leading-5 text-[#35465b]"
+                                  >
+                                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#3478B8]" />
+                                    <span>{bullet}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+
+                            <div className="rounded-xl border border-[#dce5ef] bg-[#f7f9fc] p-4">
+                              <p className="mb-3 text-xs font-bold text-[#142D4E]">
+                                {slide.visualTitle}
+                              </p>
+
+                              <div className="space-y-2">
+                                {slide.visualItems.map((item, itemIndex) => (
+                                  <div
+                                    key={itemIndex}
+                                    className="flex items-center gap-3 rounded-lg border border-[#dce5ef] bg-white p-3"
+                                  >
+                                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#3478B8] text-[10px] font-bold text-white">
+                                      {itemIndex + 1}
+                                    </span>
+                                    <span className="text-xs font-medium text-[#243449]">
+                                      {item}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          {slide.takeaway && (
+                            <div className="mt-5 rounded-lg border border-[#d7e5f2] bg-[#eaf1f8] p-4">
+                              <p className="text-[9px] font-bold tracking-wider text-[#3478B8]">
+                                KEY TAKEAWAY
+                              </p>
+                              <p className="mt-2 text-xs leading-5 text-[#243449]">
+                                {slide.takeaway}
+                              </p>
+                            </div>
+                          )}
+
+                          {slide.sources.length > 0 && (
+                            <div className="mt-4 border-t border-[#e4eaf1] pt-3">
+                              <p className="text-[9px] font-bold text-[#718096]">
+                                SOURCES
+                              </p>
+                              {slide.sources.map((source, sourceIndex) => (
+                                <p
+                                  key={sourceIndex}
+                                  className="mt-1 wrap-break-word text-[10px] text-[#718096]"
+                                >
+                                  {source}
+                                </p>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="mt-5 border-t border-[#e4eaf1] pt-3 text-[9px] tracking-wider text-[#8190a3]">
+                            AETHRIX · ACADEMIC PRESENTATION
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    onClick={exportPresentation}
+                    className="mt-8 w-full rounded-xl bg-blue-600 p-4 text-sm font-semibold text-white transition hover:bg-blue-500"
+                  >
+                    ↓ Download PowerPoint (.pptx)
+                  </button>
                 </div>
               )}
+            </div>
+          ) : activeTool === "Document Lab" ? (
+            <div className="mx-auto w-full max-w-2xl">
+              <div className="mb-8 text-center">
+                <div className="mb-4 text-5xl text-[#a47b4e]">▤</div>
+
+                <h2 className="text-3xl text-[#e6c59b]">
+                  Document Lab
+                </h2>
+
+                <p className="mt-3 text-sm text-[#806f5c]">
+                  Upload a PDF and explore its contents with AETHRIX.
+                </p>
+              </div>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+
+              <div className="rounded-2xl border border-[#63472e]/50 bg-[#19130e] p-6">
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full rounded-xl border border-dashed border-[#9a7046] p-8 text-center text-[#d9b889] hover:bg-[#302216]"
+                >
+                  <span className="text-3xl">＋</span>
+                  <p className="mt-3 text-sm">Upload PDF Document</p>
+                  <p className="mt-2 text-xs text-[#806c55]">
+                    PDF only · Maximum 2 MB
+                  </p>
+                </button>
+
+                {selectedFile && (
+                  <div className="mt-5 flex items-center justify-between rounded-xl bg-[#302216] p-4">
+                    <span className="truncate text-sm text-[#e6c59b]">
+                      ▤ {selectedFile.name}
+                    </span>
+
+                    <button
+                      onClick={() => setSelectedFile(null)}
+                      className="ml-3 text-red-400"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+
+                <textarea
+                  value={documentQuestion}
+                  onChange={(e) => setDocumentQuestion(e.target.value)}
+                  placeholder="Ask anything about your PDF..."
+                  rows={4}
+                  className="mt-5 w-full resize-none rounded-xl border border-[#63472e]/50 bg-[#100d0a] p-4 text-sm text-[#eee5d8] outline-none placeholder:text-[#786650]"
+                />
+
+                <button
+                  disabled={!selectedFile || documentLoading}
+                  onClick={async () => {
+                    if (!selectedFile) return;
+
+                    setDocumentLoading(true);
+                    setDocumentReply("");
+
+                    try {
+                      const response = await fetch("/api/chat", {
+                        method: "POST",
+                        headers: {
+                          "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({
+                          message:
+                            documentQuestion.trim() ||
+                            "Summarize this PDF in simple language.",
+                          image: null,
+                          file: {
+                            name: selectedFile.name,
+                            mimeType: selectedFile.mimeType,
+                            dataUrl: selectedFile.dataUrl,
+                          },
+                          history: [],
+                        }),
+                      });
+
+                      const data = await response.json();
+
+                      if (!response.ok) {
+                        throw new Error(
+                          data.error || "Document analysis failed."
+                        );
+                      }
+
+                      setDocumentReply(data.reply);
+                    } catch (error) {
+                      setDocumentReply(
+                        error instanceof Error
+                          ? error.message
+                          : "Something went wrong."
+                      );
+                    } finally {
+                      setDocumentLoading(false);
+                    }
+                  }}
+                  className="mt-4 w-full rounded-xl bg-[#9a7046] p-4 text-sm font-medium text-[#120d08] disabled:opacity-40"
+                >
+                  {documentLoading
+                    ? "Analyzing Document..."
+                    : "Analyze Document →"}
+                </button>
+              </div>
+
+              {documentReply && (
+                <div className="mt-6 whitespace-pre-wrap rounded-2xl border border-[#63472e]/40 bg-[#19130e] p-6 text-sm leading-7 text-[#d7c5ad]">
+                  <p className="mb-4 text-xs tracking-[0.2em] text-[#bd9566]">
+                    AETHRIX ANALYSIS
+                  </p>
+                  {documentReply}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="m-auto text-center">
+              <div className="mb-5 text-5xl text-[#a47b4e]">◈</div>
+
+              <h2 className="text-3xl text-[#e6c59b]">
+                {activeTool}
+              </h2>
+
+              <p className="mt-4 text-sm text-[#806f5c]">
+                This workspace is coming next.
+              </p>
             </div>
           )}
         </div>
 
-        <div className="px-4 pb-6 md:px-12 md:pb-9">
-          <div className="mx-auto max-w-3xl">
+        {activeTool === "Assistant" && (
+          <div className="mx-auto mb-8 w-full max-w-3xl px-5">
             {(selectedImage || selectedFile) && (
-              <div className="mb-3 flex items-center gap-3 rounded-xl border border-[#63472e]/60 bg-[#1c1510] p-3">
-                {selectedImage ? (
-                  <img
-                    src={selectedImage.dataUrl}
-                    alt="Image preview"
-                    className="h-16 w-16 rounded-lg object-cover"
-                  />
-                ) : (
-                  <div className="flex h-16 w-16 items-center justify-center rounded-lg bg-[#302216] text-lg font-bold text-[#d9b889]">
-                    PDF
+              <div className="mb-3 flex flex-wrap gap-3">
+                {selectedImage && (
+                  <div className="relative w-24">
+                    <img
+                      src={selectedImage.dataUrl}
+                      alt="Image preview"
+                      className="h-24 w-24 rounded-xl border border-[#765536]/50 object-cover"
+                    />
+
+                    <button
+                      onClick={() => setSelectedImage(null)}
+                      className="absolute -right-2 -top-2 rounded-full bg-red-700 px-2 py-1 text-xs text-white"
+                    >
+                      ✕
+                    </button>
                   </div>
                 )}
 
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm text-[#e6c59b]">
-                    {selectedImage?.name || selectedFile?.name}
-                  </p>
-                  <p className="text-xs text-[#806c55]">
-                    File ready to send
-                  </p>
-                </div>
+                {selectedFile && (
+                  <div className="relative flex max-w-[220px] items-center gap-3 rounded-xl border border-[#765536]/50 bg-[#241b13] p-3">
+                    <span className="text-2xl text-[#bd9566]">▤</span>
 
-                <button
-                  onClick={() => {
-                    setSelectedImage(null);
-                    setSelectedFile(null);
-                  }}
-                  className="rounded-lg px-3 py-2 text-sm text-red-400 hover:bg-red-950/40"
-                  title="Remove attachment"
-                >
-                  ✕
-                </button>
+                    <span className="truncate text-xs text-[#e6c59b]">
+                      {selectedFile.name}
+                    </span>
+
+                    <button
+                      onClick={() => setSelectedFile(null)}
+                      className="text-xs text-red-400"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
-            <div className="flex items-end gap-2 rounded-2xl border border-[#63472e]/60 bg-[#1c1510] p-3 shadow-2xl shadow-black/20 transition focus-within:border-[#a47b4e]">
-              <label
-                htmlFor="aethrix-image-upload"
-                className="mb-1 flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#63472e]/50 text-xl text-[#c6a77d] transition hover:bg-[#302216]"
-                title="Upload image"
-              >
-                +
-              </label>
-
+            <div className="flex items-center gap-2 rounded-2xl border border-[#63472e]/60 bg-[#1c1510] p-3">
               <input
-                id="aethrix-image-upload"
+                ref={imageInputRef}
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 onChange={handleImageUpload}
-                disabled={isLoading}
                 className="hidden"
               />
-
-              <label
-                htmlFor="aethrix-pdf-upload"
-                className="mb-1 flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#63472e]/50 text-xs font-semibold text-[#c6a77d] transition hover:bg-[#302216]"
-                title="Upload PDF"
-              >
-                PDF
-              </label>
 
               <input
-                id="aethrix-pdf-upload"
+                ref={fileInputRef}
                 type="file"
-                accept="application/pdf"
+                accept="application/pdf,.pdf"
                 onChange={handleFileUpload}
-                disabled={isLoading}
                 className="hidden"
               />
 
-              <textarea
+              <button
+                onClick={() => imageInputRef.current?.click()}
+                disabled={isLoading}
+                title="Upload image"
+                className="rounded-xl px-3 py-3 text-lg text-[#bd9566] hover:bg-[#302216] disabled:opacity-40"
+              >
+                ＋
+              </button>
+
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isLoading}
+                title="Upload PDF"
+                className="rounded-xl px-3 py-3 text-lg text-[#bd9566] hover:bg-[#302216] disabled:opacity-40"
+              >
+                ▤
+              </button>
+
+              <input
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    sendMessage();
-                  }
+                  if (e.key === "Enter") sendMessage();
                 }}
-                placeholder="Message AETHRIX..."
-                rows={1}
-                className="max-h-40 min-h-12 flex-1 resize-none bg-transparent px-3 py-3 text-sm text-[#eee5d8] outline-none placeholder:text-[#786650]"
+                placeholder="Explore something with AETHRIX..."
+                className="min-w-0 flex-1 bg-transparent px-2 py-3 text-sm outline-none placeholder:text-[#786650]"
               />
 
               <button
@@ -641,19 +1741,22 @@ export default function Home() {
                   (!message.trim() && !selectedImage && !selectedFile) ||
                   isLoading
                 }
-                className="mb-1 rounded-xl bg-[#9a7046] px-5 py-3 text-sm font-medium text-[#120d08] transition hover:bg-[#bd9566] disabled:cursor-not-allowed disabled:opacity-40"
+                className="rounded-xl bg-[#9a7046] px-5 py-3 text-[#120d08] disabled:opacity-40"
               >
                 {isLoading ? "..." : "↑"}
               </button>
             </div>
 
-            <p className="mt-3 text-center text-[10px] tracking-wide text-[#655442]">
+            <p className="mt-3 text-center text-[10px] text-[#655442]">
+              Upload JPG, PNG, WEBP or PDF · Maximum 2 MB
+            </p>
+
+            <p className="mt-1 text-center text-[10px] text-[#655442]">
               AETHRIX can make mistakes. Verify important information.
             </p>
           </div>
-        </div>
+        )}
       </section>
     </main>
   );
 }
-
