@@ -54,6 +54,10 @@ const tools = [
 
 const MAX_FILE_SIZE = 2 * 1024 * 1024;
 
+// Use an account number approved by your parent/guardian.
+// Do not publish your own personal phone number.
+const NAGAD_NUMBER = "01738381585";
+
 const COLORS = {
   navy: "142D4E",
   blue: "3478B8",
@@ -72,6 +76,8 @@ export default function Home() {
   const [activeId, setActiveId] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+
+  const [showDonation, setShowDonation] = useState(false);
 
   const [selectedImage, setSelectedImage] =
     useState<SelectedImage | null>(null);
@@ -422,17 +428,6 @@ CONTENT REQUIREMENTS:
 VISUAL REQUIREMENTS:
 Every slide must have a visual concept that can be recreated using PowerPoint shapes.
 
-Examples:
-- Process flow
-- Timeline
-- Comparison
-- Cause and effect
-- Hierarchy
-- Lifecycle
-- Problem and solution
-- System diagram
-- Key concept cards
-
 For every slide, provide:
 - visualTitle: title of the diagram or visual.
 - visualItems: 3 to 5 short labels for diagram elements.
@@ -574,7 +569,6 @@ Return exactly ${slideCount} content slides.
       const white = COLORS.white;
       const gold = COLORS.gold;
 
-      // COVER SLIDE
       const cover = pptx.addSlide();
       cover.background = { color: "F7F9FC" };
 
@@ -680,7 +674,6 @@ Return exactly ${slideCount} content slides.
         color: muted,
       });
 
-      // CONTENT SLIDES
       presentationData.slides.forEach((item, index) => {
         const slide = pptx.addSlide();
         slide.background = { color: "F7F9FC" };
@@ -742,7 +735,6 @@ Return exactly ${slideCount} content slides.
           line: { color: "DCE5EF", width: 1 },
         });
 
-        // LEFT CONTENT PANEL
         slide.addText("KEY DISCUSSION", {
           x: 0.75,
           y: 2.2,
@@ -784,7 +776,6 @@ Return exactly ${slideCount} content slides.
           });
         });
 
-        // RIGHT VISUAL PANEL
         slide.addShape(pptx.ShapeType.roundRect, {
           x: 6.15,
           y: 2.2,
@@ -875,7 +866,6 @@ Return exactly ${slideCount} content slides.
           });
         });
 
-        // TAKEAWAY PANEL
         slide.addShape(pptx.ShapeType.roundRect, {
           x: 0.75,
           y: 6.25,
@@ -929,7 +919,6 @@ Return exactly ${slideCount} content slides.
           align: "right",
         });
 
-        // SOURCE NOTES
         if (item.sources.length > 0) {
           const sourceSlide = pptx.addSlide();
           sourceSlide.background = { color: "F7F9FC" };
@@ -990,7 +979,6 @@ Return exactly ${slideCount} content slides.
         }
       });
 
-      // FINAL CONCLUSION SLIDE
       const ending = pptx.addSlide();
       ending.background = { color: navy };
 
@@ -1063,6 +1051,7 @@ Return exactly ${slideCount} content slides.
     }
   }
 
+  // Correct loading screen
   if (!loaded) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#100d0a] text-[#c6a77d]">
@@ -1073,6 +1062,92 @@ Return exactly ${slideCount} content slides.
 
   return (
     <main className="flex min-h-screen bg-[#100d0a] text-[#eee5d8]">
+
+      {/* SUPPORT THE CREATOR POPUP */}
+      {showDonation && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={() => setShowDonation(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-[#765536]/50 bg-[#1c1712] p-7 shadow-2xl"
+          >
+            <div className="text-right">
+              <button
+                onClick={() => setShowDonation(false)}
+                aria-label="Close donation popup"
+                className="text-xl text-[#a8957e] hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="text-center">
+              <div className="text-4xl text-[#d9b889]">♡</div>
+
+              <h2 className="mt-4 text-2xl font-semibold text-[#e6c59b]">
+                Support the Creator
+              </h2>
+
+              <p className="mt-4 text-sm leading-7 text-[#b5a28c]">
+                AETHRIX is an independent project built with passion and
+                dedication. Your support helps improve AETHRIX and build
+                more useful features.
+              </p>
+
+              <div className="mt-7 rounded-2xl border border-[#765536]/40 bg-[#302216] p-5">
+                <h3 className="text-xl font-semibold text-[#e6c59b]">
+                  Nagad
+                </h3>
+
+                <p className="mt-2 text-xs text-[#a8957e]">
+                  Approved Account
+                </p>
+
+                <p className="mt-3 break-all text-lg font-semibold tracking-wider text-white">
+                  {NAGAD_NUMBER === "01738381585"
+                    ? "Nagad number will be added soon"
+                    : NAGAD_NUMBER}
+                </p>
+
+                <button
+                  onClick={async () => {
+                    if (
+                      NAGAD_NUMBER === "01738381585"
+                    ) {
+                      alert("The Nagad number has not been configured yet.");
+                      return;
+                    }
+
+                    try {
+                      await navigator.clipboard.writeText(NAGAD_NUMBER);
+                      alert("Nagad number copied!");
+                    } catch {
+                      alert("Could not copy the number. Please copy it manually.");
+                    }
+                  }}
+                  disabled={
+                    NAGAD_NUMBER === "01738381585"
+                  }
+                  className="mt-5 w-full rounded-xl bg-[#d9b889] px-4 py-3 text-sm font-semibold text-[#1c1712] transition hover:bg-[#e6c59b] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Copy Nagad Number
+                </button>
+              </div>
+
+              <p className="mt-6 text-xs text-[#8e7b65]">
+                Every contribution is appreciated. Thank you!
+              </p>
+
+              <p className="mt-3 text-xs text-[#d9b889]">
+                — Tahmid
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       <aside
         className={`${
           sidebarOpen ? "w-72" : "w-0"
@@ -1157,7 +1232,7 @@ Return exactly ${slideCount} content slides.
 
           <div className="border-t border-[#493522]/40 pt-5">
             <button
-              onClick={() => setActiveTool("Support the Creator")}
+              onClick={() => setShowDonation(true)}
               className="w-full rounded-xl p-3 text-left text-sm text-[#d9b889] transition hover:bg-[#302216]"
             >
               ♡ Support the Creator
@@ -1635,11 +1710,9 @@ Return exactly ${slideCount} content slides.
                 </div>
               )}
             </div>
-
           ) : activeTool === "Image Creator" ? (
             <div className="m-auto w-full max-w-xl px-5">
               <div className="relative overflow-hidden rounded-3xl border border-[#765536]/40 bg-linear-to-b from-[#241a11] to-[#15100c] p-8 text-center shadow-2xl md:p-12">
-
                 <div className="absolute -right-16 -top-16 h-48 w-48 rounded-full bg-[#bd9566]/10 blur-3xl" />
 
                 <div className="relative">
@@ -1691,7 +1764,6 @@ Return exactly ${slideCount} content slides.
               </p>
             </div>
           )}
-
         </div>
 
         {activeTool === "Assistant" && (
