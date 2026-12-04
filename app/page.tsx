@@ -1635,6 +1635,49 @@ Return exactly ${slideCount} content slides.
                 </div>
               )}
             </div>
+
+          ) : activeTool === "Image Creator" ? (
+            <div className="m-auto w-full max-w-xl px-5">
+              <div className="relative overflow-hidden rounded-3xl border border-[#765536]/40 bg-linear-to-b from-[#241a11] to-[#15100c] p-8 text-center shadow-2xl md:p-12">
+
+                <div className="absolute -right-16 -top-16 h-48 w-48 rounded-full bg-[#bd9566]/10 blur-3xl" />
+
+                <div className="relative">
+                  <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl border border-[#9a7046]/40 bg-[#302216] text-4xl text-[#d9b889]">
+                    ✧
+                  </div>
+
+                  <div className="mt-7 inline-flex items-center gap-2 rounded-full border border-[#9a7046]/40 bg-[#302216]/70 px-4 py-2">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-[#d9b889]" />
+                    <span className="text-[10px] font-semibold tracking-[0.2em] text-[#d9b889]">
+                      UNDER DEVELOPMENT
+                    </span>
+                  </div>
+
+                  <h2 className="mt-7 text-3xl font-semibold text-[#eee5d8] md:text-4xl">
+                    Image Creator
+                  </h2>
+
+                  <p className="mt-5 text-sm leading-7 text-[#b5a28c]">
+                    I'm still working on this feature to make it better for everyone.
+                  </p>
+
+                  <p className="mt-3 text-sm leading-7 text-[#8e7b65]">
+                    It isn't ready just yet, but I'm hoping to bring it to AETHRIX soon.
+                  </p>
+
+                  <div className="mx-auto my-7 h-px w-20 bg-[#765536]/60" />
+
+                  <p className="text-sm font-medium text-[#d9b889]">
+                    Thanks for your patience!
+                  </p>
+
+                  <p className="mt-5 text-xs tracking-wider text-[#806c55]">
+                    — Tahmid
+                  </p>
+                </div>
+              </div>
+            </div>
           ) : (
             <div className="m-auto text-center">
               <div className="mb-5 text-5xl text-[#a47b4e]">◈</div>
@@ -1648,6 +1691,7 @@ Return exactly ${slideCount} content slides.
               </p>
             </div>
           )}
+
         </div>
 
         {activeTool === "Assistant" && (
